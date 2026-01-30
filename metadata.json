@@ -1,0 +1,8 @@
+{
+  "name": "PlayMaster AI Board Game Moderator",
+  "description": "An intelligent board game assistant that parses PDF rules and manages game states, assets, and narration using Gemini 3. It provides a synchronized digital space for card and chip-based games with automated rule enforcement and visual feedback.",
+  "requestFramePermissions": [
+    "camera",
+    "microphone"
+  ]
+}
