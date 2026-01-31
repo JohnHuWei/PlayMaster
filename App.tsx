@@ -1,7 +1,8 @@
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { GameState, GameStage, PlayerData, InteractionRequest, CardData, GameAction } from './types';
 import * as gemini from './services/geminiService';
+import * as roomService from './services/roomService';
 import RoomManager from './components/RoomManager';
 import RuleUploader from './components/RuleUploader';
 import Narrator from './components/Narrator';
@@ -22,32 +23,135 @@ const App: React.FC = () => {
     pendingInteractions: []
   });
   const [myId, setMyId] = useState<string>('');
+  const [roomId, setRoomId] = useState<string>('');
   const [isAiProcessing, setIsAiProcessing] = useState(false);
+  const [isConnecting, setIsConnecting] = useState(false);
+  const [connectionError, setConnectionError] = useState<string>('');
+  const unsubscribeRefs = useRef<Array<() => void>>([]);
+  const isUpdatingRef = useRef(false);
 
-  const handleCreateRoom = (code: string, userId: string) => {
-    setMyId(userId);
-    setGameState(prev => ({
-      ...prev,
-      roomCode: code,
-      players: [{ id: userId, slotIndex: 1, name: 'Admin', privateCards: [], publicStats: {}, isAlive: true }]
-    }));
-    setStage(GameStage.Setup);
+  // 清理订阅
+  useEffect(() => {
+    return () => {
+      unsubscribeRefs.current.forEach(unsub => unsub());
+      if (roomId && myId) {
+        roomService.disconnectPlayer(roomId, myId);
+      }
+    };
+  }, [roomId, myId]);
+
+  // 订阅房间状态变化
+  useEffect(() => {
+    if (!roomId) return;
+
+    const unsubscribe = roomService.subscribeToRoom(roomId, (newGameState) => {
+      if (!isUpdatingRef.current) {
+        setGameState(newGameState);
+      }
+    });
+    unsubscribeRefs.current.push(unsubscribe);
+
+    return () => {
+      unsubscribe();
+    };
+  }, [roomId]);
+
+  // 订阅玩家列表变化
+  useEffect(() => {
+    if (!roomId) return;
+
+    const unsubscribe = roomService.subscribeToPlayers(roomId, async (players) => {
+      setGameState(prev => {
+        // 保留每个玩家的私有卡片和状态
+        const updatedPlayers = players.map(p => {
+          const existingPlayer = prev.players.find(ep => ep.id === p.id);
+          return existingPlayer ? { ...p, privateCards: existingPlayer.privateCards, publicStats: existingPlayer.publicStats, isAlive: existingPlayer.isAlive, role: existingPlayer.role } : p;
+        });
+        return { ...prev, players: updatedPlayers };
+      });
+    });
+    unsubscribeRefs.current.push(unsubscribe);
+
+    return () => {
+      unsubscribe();
+    };
+  }, [roomId]);
+
+  // 同步游戏状态到数据库
+  const syncGameState = async (newState: GameState) => {
+    if (!roomId || isUpdatingRef.current) return;
+    
+    isUpdatingRef.current = true;
+    await roomService.updateRoomGameState(roomId, newState);
+    isUpdatingRef.current = false;
   };
 
-  const handleJoinRoom = (code: string, userId: string) => {
-    setMyId(userId);
-    setGameState(prev => ({
-      ...prev,
-      roomCode: code,
-      players: [...prev.players, { id: userId, slotIndex: prev.players.length + 1, name: 'Player ' + (prev.players.length + 1), privateCards: [], publicStats: {}, isAlive: true }]
-    }));
-    setStage(GameStage.Setup);
+  const handleCreateRoom = async (code: string, userId: string, password: string | null = null) => {
+    setIsConnecting(true);
+    setConnectionError('');
+    
+    const playerName = 'Admin';
+    const result = await roomService.createRoom(code, password, userId, playerName);
+    
+    if (result.success && result.roomId) {
+      setMyId(userId);
+      setRoomId(result.roomId);
+      
+      // 获取初始状态
+      const initialState = await roomService.getRoomGameState(result.roomId);
+      if (initialState) {
+        setGameState(initialState);
+      }
+      
+      // 获取玩家列表
+      const players = await roomService.getRoomPlayers(result.roomId);
+      setGameState(prev => ({ ...prev, players, roomCode: code.toUpperCase() }));
+      
+      setStage(GameStage.Setup);
+    } else {
+      setConnectionError(result.error || 'Failed to create room');
+    }
+    
+    setIsConnecting(false);
+  };
+
+  const handleJoinRoom = async (code: string, userId: string, password: string | null = null) => {
+    setIsConnecting(true);
+    setConnectionError('');
+    
+    const playerName = `Player ${Date.now().toString().slice(-4)}`;
+    const result = await roomService.joinRoom(code, password, userId, playerName);
+    
+    if (result.success && result.roomId) {
+      setMyId(userId);
+      setRoomId(result.roomId);
+      
+      // 获取当前游戏状态
+      const currentState = await roomService.getRoomGameState(result.roomId);
+      if (currentState) {
+        setGameState(currentState);
+      }
+      
+      // 获取玩家列表
+      const players = await roomService.getRoomPlayers(result.roomId);
+      setGameState(prev => ({ ...prev, players, roomCode: code.toUpperCase() }));
+      
+      setStage(GameStage.Setup);
+    } else {
+      setConnectionError(result.error || 'Failed to join room');
+    }
+    
+    setIsConnecting(false);
   };
 
   const handleRulesParsed = async (config: any) => {
-    setGameState(prev => ({ ...prev, config, currentPhase: 'Setup' }));
-    const intro = `Rules for ${config.name} loaded. Victory requires: ${config.victoryConditions}. Starting positions mapped.`;
-    setGameState(prev => ({ ...prev, lastNarration: intro }));
+    setGameState(prev => {
+      const newState = { ...prev, config, currentPhase: 'Setup' };
+      const intro = `Rules for ${config.name} loaded. Victory requires: ${config.victoryConditions}. Starting positions mapped.`;
+      const finalState = { ...newState, lastNarration: intro };
+      syncGameState(finalState);
+      return finalState;
+    });
   };
 
   const startGame = async () => {
@@ -91,13 +195,17 @@ const App: React.FC = () => {
       };
     });
 
-    setGameState(prev => ({
-      ...prev,
-      players: updatedPlayers,
-      currentPhase: gameState.config?.phases[0] || 'Start',
-      activePlayerId: updatedPlayers[0].id,
-      lastNarration: `Initialization complete. Assets and identities assigned.`
-    }));
+    setGameState(prev => {
+      const newState = {
+        ...prev,
+        players: updatedPlayers,
+        currentPhase: gameState.config?.phases[0] || 'Start',
+        activePlayerId: updatedPlayers[0].id,
+        lastNarration: `Initialization complete. Assets and identities assigned.`
+      };
+      syncGameState(newState);
+      return newState;
+    });
     setStage(GameStage.InProgress);
     setIsAiProcessing(false);
   };
@@ -110,25 +218,33 @@ const App: React.FC = () => {
     const result = await gemini.decideNextMove(gameState, { actionId, actionName, payload, actor: myId });
     
     if (result.rejected) {
-      setGameState(prev => ({
-        ...prev,
-        lastNarration: result.narration,
-        logs: [...prev.logs, `REJECTED: ${prev.players.find(p => p.id === myId)?.name} attempted ${actionName}.`]
-      }));
+      setGameState(prev => {
+        const newState = {
+          ...prev,
+          lastNarration: result.narration,
+          logs: [...prev.logs, `REJECTED: ${prev.players.find(p => p.id === myId)?.name} attempted ${actionName}.`]
+        };
+        syncGameState(newState);
+        return newState;
+      });
     } else {
-      setGameState(prev => ({
-        ...prev,
-        ...result.updates,
-        lastNarration: result.narration,
-        logs: [...prev.logs, `${prev.players.find(p => p.id === myId)?.name}: ${actionName}`],
-        pendingInteractions: result.interactions.map((i: any) => ({
-            playerId: i.playerId,
-            component: 'Button',
-            label: i.label,
-            options: i.options || [],
-            context: actionId
-        }))
-      }));
+      setGameState(prev => {
+        const newState = {
+          ...prev,
+          ...result.updates,
+          lastNarration: result.narration,
+          logs: [...prev.logs, `${prev.players.find(p => p.id === myId)?.name}: ${actionName}`],
+          pendingInteractions: result.interactions.map((i: any) => ({
+              playerId: i.playerId,
+              component: 'Button',
+              label: i.label,
+              options: i.options || [],
+              context: actionId
+          }))
+        };
+        syncGameState(newState);
+        return newState;
+      });
     }
     setIsAiProcessing(false);
   };
@@ -166,7 +282,22 @@ const App: React.FC = () => {
 
       <main className="w-full max-w-5xl">
         {stage === GameStage.Lobby && (
-          <RoomManager onCreate={handleCreateRoom} onJoin={handleJoinRoom} />
+          <>
+            <RoomManager onCreate={handleCreateRoom} onJoin={handleJoinRoom} />
+            {isConnecting && (
+              <div className="mt-4 text-center text-indigo-400">
+                <div className="inline-flex items-center gap-2">
+                  <div className="w-4 h-4 border-2 border-indigo-400 border-t-transparent rounded-full animate-spin"></div>
+                  <span>Connecting...</span>
+                </div>
+              </div>
+            )}
+            {connectionError && (
+              <div className="mt-4 p-4 bg-rose-500/10 border border-rose-500/30 rounded-xl text-rose-400 text-center">
+                {connectionError}
+              </div>
+            )}
+          </>
         )}
 
         {stage === GameStage.Setup && (

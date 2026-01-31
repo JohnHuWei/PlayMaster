@@ -5,6 +5,7 @@
 ### 前置条件
 - ✅ 代码已推送到 GitHub/GitLab/Bitbucket
 - ✅ 拥有 Google Gemini API Key
+- ✅ 已设置 Supabase 数据库（见 [SUPABASE_SETUP.md](./SUPABASE_SETUP.md)）
 
 ### 部署步骤
 
@@ -18,9 +19,18 @@
 
 #### 3. 配置环境变量
 在 "Environment Variables" 部分添加：
+
 ```
 变量名: GEMINI_API_KEY
 值: [您的 Gemini API Key]
+环境: Production, Preview, Development (全选)
+
+变量名: VITE_SUPABASE_URL
+值: [您的 Supabase Project URL]
+环境: Production, Preview, Development (全选)
+
+变量名: VITE_SUPABASE_ANON_KEY
+值: [您的 Supabase Anon Key]
 环境: Production, Preview, Development (全选)
 ```
 

@@ -17,10 +17,17 @@ View your app in AI Studio: https://ai.studio/apps/drive/1AKxGGE4oItdL2PTNQ2SIOD
    ```bash
    npm install
    ```
-2. Set the `GEMINI_API_KEY` in `.env.local` to your Gemini API key:
+2. Set environment variables in `.env.local`:
    ```bash
-   echo "GEMINI_API_KEY=your-api-key-here" > .env.local
+   # Required: Gemini API Key
+   GEMINI_API_KEY=your-gemini-api-key-here
+   
+   # Required for multiplayer: Supabase credentials
+   VITE_SUPABASE_URL=https://xxxxx.supabase.co
+   VITE_SUPABASE_ANON_KEY=your-supabase-anon-key-here
    ```
+   
+   > 📖 **Multiplayer Setup**: See [SUPABASE_SETUP.md](./SUPABASE_SETUP.md) for detailed Supabase configuration instructions.
 3. Run the app:
    ```bash
    npm run dev
@@ -36,6 +43,10 @@ See [DEPLOYMENT.md](./DEPLOYMENT.md) for complete deployment instructions.
 
 **Key Steps:**
 1. Push your code to GitHub/GitLab/Bitbucket
-2. Import project in [Vercel Dashboard](https://vercel.com)
-3. Add environment variable: `GEMINI_API_KEY`
-4. Deploy! 🚀
+2. Set up Supabase database (see [SUPABASE_SETUP.md](./SUPABASE_SETUP.md))
+3. Import project in [Vercel Dashboard](https://vercel.com)
+4. Add environment variables:
+   - `GEMINI_API_KEY`
+   - `VITE_SUPABASE_URL`
+   - `VITE_SUPABASE_ANON_KEY`
+5. Deploy! 🚀

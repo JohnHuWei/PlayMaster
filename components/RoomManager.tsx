@@ -2,8 +2,8 @@
 import React, { useState } from 'react';
 
 interface RoomManagerProps {
-  onCreate: (code: string, userId: string) => void;
-  onJoin: (code: string, userId: string) => void;
+  onCreate: (code: string, userId: string, password: string | null) => void;
+  onJoin: (code: string, userId: string, password: string | null) => void;
 }
 
 const RoomManager: React.FC<RoomManagerProps> = ({ onCreate, onJoin }) => {
@@ -44,14 +44,16 @@ const RoomManager: React.FC<RoomManagerProps> = ({ onCreate, onJoin }) => {
 
         <div className="grid grid-cols-2 gap-4 pt-4">
           <button 
-            onClick={() => onCreate(code, generateUserId())}
-            className="bg-indigo-600 hover:bg-indigo-500 text-white font-bold py-3 rounded-xl transition-all shadow-lg active:scale-95"
+            onClick={() => onCreate(code, generateUserId(), password || null)}
+            disabled={!code}
+            className="bg-indigo-600 hover:bg-indigo-500 text-white font-bold py-3 rounded-xl transition-all shadow-lg active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             Create Room
           </button>
           <button 
-            onClick={() => onJoin(code, generateUserId())}
-            className="bg-slate-700 hover:bg-slate-600 text-white font-bold py-3 rounded-xl transition-all active:scale-95"
+            onClick={() => onJoin(code, generateUserId(), password || null)}
+            disabled={!code}
+            className="bg-slate-700 hover:bg-slate-600 text-white font-bold py-3 rounded-xl transition-all active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             Join Room
           </button>
